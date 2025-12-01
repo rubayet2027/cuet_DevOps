@@ -1,0 +1,55 @@
+# =============================================================================
+# Backend .dockerignore
+# =============================================================================
+# Excludes unnecessary files from Docker build context for faster builds
+# and smaller images.
+
+# Dependencies (will be installed in container)
+node_modules
+npm-debug.log
+yarn-error.log
+yarn.lock
+package-lock.json
+
+# Build output (will be generated in container)
+dist
+build
+*.tsbuildinfo
+
+# Development files
+.git
+.gitignore
+.dockerignore
+Dockerfile*
+docker-compose*
+.env*
+.env.local
+.env.*.local
+
+# IDE and editor files
+.idea
+.vscode
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Test files
+__tests__
+*.test.ts
+*.spec.ts
+coverage
+.nyc_output
+jest.config.*
+
+# Documentation
+README.md
+CHANGELOG.md
+LICENSE
+docs
+
+# Temporary files
+tmp
+temp
+*.tmp
+*.log

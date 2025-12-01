@@ -1,0 +1,122 @@
+# =============================================================================
+# Development Docker Compose
+# =============================================================================
+# Features:
+# ✓ Uses Dockerfile.dev for hot-reload with nodemon
+# ✓ Bind mounts for live code changes
+# ✓ Private network: only gateway exposed to host
+# ✓ Persistent MongoDB volume for data retention
+# ✓ Health checks for all services
+# ✓ Proper service dependencies with health conditions
+#
+# Usage:
+#   docker compose -f docker/compose.development.yaml up --build
+#   make dev-up
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # MongoDB Database
+  # ---------------------------------------------------------------------------
+  mongo:
+    image: mongo:7
+    container_name: mongo-dev
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpassword
+    volumes:
+      # Persistent volume for MongoDB data
+      - mongo-data-dev:/data/db
+    networks:
+      - app-network
+    # Health check for MongoDB
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # NO ports exposed to host — only reachable inside network (SECURITY)
+
+  # ---------------------------------------------------------------------------
+  # Backend API Service
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.dev
+    container_name: backend-dev
+    restart: unless-stopped
+    environment:
+      BACKEND_PORT: "3847"
+      MONGO_URI: mongodb://root:rootpassword@mongo:27017
+      MONGO_DATABASE: ecommerce
+      NODE_ENV: development
+    volumes:
+      # Bind mounts for hot-reload (read-only for security)
+      - ../backend/src:/app/src:ro
+      - ../backend/package.json:/app/package.json:ro
+      - ../backend/tsconfig.json:/app/tsconfig.json:ro
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - app-network
+    # Health check for backend
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3847/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    # NO ports exposed to host — only reachable inside network (SECURITY)
+
+  # ---------------------------------------------------------------------------
+  # API Gateway (Only exposed service)
+  # ---------------------------------------------------------------------------
+  gateway:
+    build:
+      context: ../gateway
+      dockerfile: Dockerfile.dev
+    container_name: gateway-dev
+    restart: unless-stopped
+    environment:
+      GATEWAY_PORT: "5921"
+      BACKEND_URL: http://backend:3847
+      NODE_ENV: development
+    volumes:
+      # Bind mounts for hot-reload (read-only for security)
+      - ../gateway/src:/app/src:ro
+      - ../gateway/package.json:/app/package.json:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # ONLY gateway is exposed to the host
+      - "5921:5921"
+    networks:
+      - app-network
+    # Health check for gateway
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5921/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  app-network:
+    driver: bridge
+    name: cuet-dev-network
+
+# =============================================================================
+# Volumes - Persistent Data Storage
+# =============================================================================
+volumes:
+  # MongoDB data persists across container restarts
+  mongo-data-dev:
+    name: cuet-mongo-data-dev

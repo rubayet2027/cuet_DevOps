@@ -1,0 +1,179 @@
+# =============================================================================
+# Production Docker Compose
+# =============================================================================
+# Features:
+# ✓ Uses optimized production Dockerfile (multi-stage, non-root user)
+# ✓ Private network: only gateway exposed to host
+# ✓ No bind mounts, no hot-reload
+# ✓ Environment variables from .env file
+# ✓ Persistent MongoDB volume for data retention
+# ✓ Health checks for all services
+# ✓ Resource limits for container management
+# ✓ Logging configuration
+# ✓ Security hardening
+#
+# Usage:
+#   docker compose -f docker/compose.production.yaml up --build -d
+#   make prod-up
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # MongoDB Database
+  # ---------------------------------------------------------------------------
+  mongo:
+    image: mongo:7
+    container_name: mongo-prod
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-rootpassword}
+    volumes:
+      # Persistent volume for MongoDB data
+      - mongo-data-prod:/data/db
+    networks:
+      - app-network
+    # Health check for MongoDB
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    # Logging configuration
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+    # NO ports exposed to host — only reachable inside network (SECURITY)
+
+  # ---------------------------------------------------------------------------
+  # Backend API Service
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: cuet-backend:1.0.0
+    container_name: backend-prod
+    restart: unless-stopped
+    environment:
+      BACKEND_PORT: "3847"
+      MONGO_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME:-root}:${MONGO_INITDB_ROOT_PASSWORD:-rootpassword}@mongo:27017
+      MONGO_DATABASE: ${MONGO_DATABASE:-ecommerce}
+      NODE_ENV: production
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - app-network
+    # Health check for backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3847/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+    # Logging configuration
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+    # Read-only root filesystem (optional, uncomment if app supports it)
+    # read_only: true
+    # NO ports exposed to host — only reachable inside network (SECURITY)
+
+  # ---------------------------------------------------------------------------
+  # API Gateway (Only exposed service)
+  # ---------------------------------------------------------------------------
+  gateway:
+    build:
+      context: ../gateway
+      dockerfile: Dockerfile
+    image: cuet-gateway:1.0.0
+    container_name: gateway-prod
+    restart: unless-stopped
+    environment:
+      GATEWAY_PORT: "5921"
+      BACKEND_URL: http://backend:3847
+      NODE_ENV: production
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # ONLY gateway is exposed to the host
+      - "${GATEWAY_PORT:-5921}:5921"
+    networks:
+      - app-network
+    # Health check for gateway
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5921/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+    # Logging configuration
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  app-network:
+    driver: bridge
+    name: cuet-prod-network
+    # Additional network security options
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+      com.docker.network.bridge.enable_ip_masquerade: "true"
+
+# =============================================================================
+# Volumes - Persistent Data Storage
+# =============================================================================
+volumes:
+  # MongoDB data persists across container restarts and deployments
+  # This ensures data is not lost when containers are recreated
+  mongo-data-prod:
+    name: cuet-mongo-data-prod

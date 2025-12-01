@@ -1,0 +1,22 @@
+# Backend Development Dockerfile
+# Uses nodemon for hot-reload, runs as root for easier debugging
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install nodemon globally for hot-reload
+RUN npm install -g nodemon tsx
+
+# Copy package files and install ALL dependencies (including dev)
+COPY package*.json ./
+RUN npm install
+
+# Copy source (will be overridden by bind mount in dev)
+COPY . ./
+
+# Expose backend port and debug port
+EXPOSE 3847
+EXPOSE 9229
+
+# Use nodemon with tsx for TypeScript hot-reload
+CMD ["nodemon", "--watch", "src", "--ext", "ts,json", "--exec", "tsx", "src/index.ts"]

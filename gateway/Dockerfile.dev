@@ -1,0 +1,22 @@
+# Gateway Development Dockerfile
+# Uses nodemon for hot-reload, runs as root for easier debugging
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install nodemon globally for hot-reload
+RUN npm install -g nodemon
+
+# Copy package files and install ALL dependencies (including dev)
+COPY package*.json ./
+RUN npm install
+
+# Copy source (will be overridden by bind mount in dev)
+COPY . ./
+
+# Expose gateway port and debug port
+EXPOSE 5921
+EXPOSE 9230
+
+# Use nodemon for JS hot-reload
+CMD ["nodemon", "--watch", "src", "--ext", "js,json", "src/gateway.js"]
